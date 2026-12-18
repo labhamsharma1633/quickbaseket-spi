@@ -153,27 +153,57 @@ function formatOrderSummary(order, store) {
 /** Logged-in customer's order history, newest first. Query: page, limit */
 async function listMyOrders(customer, query) {
   const page = Math.max(1, Number(query.page) || 1);
-  const limit = Math.min(50, Number(query.limit) || 10);
+  const limit = Math.min(50, Math.max(1, Number(query.limit) || 10));
 
-  const orders = await Order.find({ userId: customer._id }).sort({ createdAt: -1 });
+  const [orders, total] = await Promise.all([
+    Order.find({ userId: customer._id })
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+    Order.countDocuments({ userId: customer._id }),
+  ]);
 
-  const result = [];
-  for (const o of orders) {
-    const items = await OrderItem.find({ orderId: o._id });
-    const store = await User.findById(o.vendorId);
-    result.push({
-      ...formatOrderSummary(o, store),
-      itemCount: items.reduce((n, i) => n + i.quantity, 0),
-      firstItemName: items[0] ? items[0].name : null,
-    });
+  if (orders.length === 0) {
+    return { items: [], page, limit, total };
   }
 
-  return {
-    items: result.slice((page - 1) * limit, page * limit),
-    page,
-    limit,
-    total: result.length,
-  };
+  const orderIds = orders.map((o) => o._id);
+  const vendorIds = [...new Set(orders.map((o) => String(o.vendorId)))].map(
+    (id) => new Types.ObjectId(id),
+  );
+
+  const [itemStats, stores] = await Promise.all([
+    OrderItem.aggregate([
+      { $match: { orderId: { $in: orderIds } } },
+      { $sort: { _id: 1 } },
+      {
+        $group: {
+          _id: '$orderId',
+          itemCount: { $sum: '$quantity' },
+          firstItemName: { $first: '$name' },
+        },
+      },
+    ]),
+    User.find({ _id: { $in: vendorIds } })
+      .select('storeName')
+      .lean(),
+  ]);
+
+  const statsByOrderId = new Map(itemStats.map((s) => [String(s._id), s]));
+  const storeById = new Map(stores.map((s) => [String(s._id), s]));
+
+  const items = orders.map((o) => {
+    const st = statsByOrderId.get(String(o._id));
+    const store = storeById.get(String(o.vendorId));
+    return {
+      ...formatOrderSummary(o, store),
+      itemCount: st ? st.itemCount : 0,
+      firstItemName: st ? st.firstItemName : null,
+    };
+  });
+
+  return { items, page, limit, total };
 }
 
 async function getOrderDetails(customer, orderId) {

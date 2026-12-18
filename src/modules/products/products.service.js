@@ -31,15 +31,25 @@ async function listStoreProducts(storeId, query) {
   if (query.sort === 'price_asc') sort = { price: 1 };
   if (query.sort === 'price_desc') sort = { price: -1 };
 
-  const all = await Product.find(filter).sort(sort);
-  const total = all.length;
-  const pageItems = all.slice((page - 1) * limit, page * limit);
+  const [pageItems, total] = await Promise.all([
+    Product.find(filter)
+      .select('name price mrp images categoryId')
+      .sort(sort)
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+    Product.countDocuments(filter),
+  ]);
 
-  const items = [];
-  for (const p of pageItems) {
-    const inv = await Inventory.findOne({ productId: p._id });
-    items.push(toListItem(p, inv));
-  }
+  const invDocs =
+    pageItems.length > 0
+      ? await Inventory.find({ productId: { $in: pageItems.map((p) => p._id) } })
+          .select('productId stock')
+          .lean()
+      : [];
+  const invByProductId = new Map(invDocs.map((inv) => [String(inv.productId), inv]));
+
+  const items = pageItems.map((p) => toListItem(p, invByProductId.get(String(p._id))));
 
   return { items, page, limit, total };
 }
