@@ -1,5 +1,9 @@
 const Product = require('../../models/product.model');
 const Inventory = require('../../models/inventory.model');
+const { cacheDel, cacheIncr } = require('../../config/redis');
+const { CATEGORIES_CACHE_KEY } = require('../categories/categories.service');
+const { STORES_CATALOG_KEY, storeProfileCacheKey } = require('../stores/stores.service');
+const { HOME_VERSION_KEY } = require('../home/home.service');
 const { badRequest, notFound } = require('../../utils/http-error');
 
 /** Store owner opens or closes their store (e.g. lunch break, out of stock, end of day). */
@@ -7,6 +11,7 @@ async function setStoreOpen(vendor, { isOpen }) {
   if (typeof isOpen !== 'boolean') throw badRequest('isOpen must be true or false');
   vendor.isOpen = isOpen;
   await vendor.save();
+  await cacheDel(STORES_CATALOG_KEY, storeProfileCacheKey(vendor._id));
   return { id: String(vendor._id), isOpen: vendor.isOpen };
 }
 
@@ -28,6 +33,10 @@ async function updateProduct(vendor, productId, body) {
     product.status = body.status;
   }
   await product.save();
+  await Promise.all([
+    cacheDel(CATEGORIES_CACHE_KEY, STORES_CATALOG_KEY, `qb:product:${productId}`),
+    cacheIncr(HOME_VERSION_KEY, 86400),
+  ]);
   return { id: String(product._id), price: product.price, mrp: product.mrp, status: product.status };
 }
 
