@@ -1,3 +1,4 @@
+const { Types } = require('mongoose');
 const jwt = require('jsonwebtoken');
 const config = require('../config');
 const User = require('../models/user.model');
@@ -17,7 +18,11 @@ async function requireAuth(req, res, next) {
       throw unauthorized('Invalid or expired token');
     }
 
-    const user = await User.findById(payload.sub);
+    if (!payload || typeof payload.sub !== 'string' || !Types.ObjectId.isValid(payload.sub)) {
+      throw unauthorized('Invalid or expired token');
+    }
+
+    const user = await User.findById(payload.sub).select('-passwordHash');
     if (!user || !user.isActive) throw unauthorized();
 
     req.user = user;

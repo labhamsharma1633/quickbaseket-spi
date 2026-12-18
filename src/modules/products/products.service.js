@@ -1,6 +1,11 @@
+const { Types } = require('mongoose');
 const Product = require('../../models/product.model');
 const Inventory = require('../../models/inventory.model');
-const { notFound } = require('../../utils/http-error');
+const { badRequest, notFound } = require('../../utils/http-error');
+
+function escapeRegex(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 function toListItem(p, inv) {
   return {
@@ -20,12 +25,21 @@ function toListItem(p, inv) {
  * Query: categoryId, q, sort (popular | price_asc | price_desc), page, limit
  */
 async function listStoreProducts(storeId, query) {
+  if (!Types.ObjectId.isValid(storeId)) throw notFound('Store not found');
   const page = Math.max(1, Number(query.page) || 1);
-  const limit = Number(query.limit) || 20;
+  const limit = Math.min(50, Math.max(1, Number(query.limit) || 20));
 
   const filter = { vendorId: storeId, status: 'active' };
-  if (query.categoryId) filter.categoryId = query.categoryId;
-  if (query.q) filter.name = { $regex: query.q, $options: 'i' };
+  if (query.categoryId) {
+    if (typeof query.categoryId !== 'string' || !Types.ObjectId.isValid(query.categoryId)) {
+      throw badRequest('Invalid categoryId');
+    }
+    filter.categoryId = query.categoryId;
+  }
+  if (query.q && typeof query.q === 'string') {
+    const clean = query.q.trim().slice(0, 100);
+    if (clean) filter.name = { $regex: escapeRegex(clean), $options: 'i' };
+  }
 
   let sort = { popularityScore: -1 };
   if (query.sort === 'price_asc') sort = { price: 1 };
@@ -55,10 +69,14 @@ async function listStoreProducts(storeId, query) {
 }
 
 async function getProductDetails(productId) {
-  const product = await Product.findById(productId).populate('vendorId').populate('categoryId');
+  if (!Types.ObjectId.isValid(productId)) throw notFound('Product not found');
+  const product = await Product.findById(productId)
+    .populate('vendorId', 'storeName storeAddress storeLat storeLng isOpen rating ratingCount')
+    .populate('categoryId', 'name')
+    .lean();
   if (!product || product.status !== 'active') throw notFound('Product not found');
 
-  const inv = await Inventory.findOne({ productId: product._id });
+  const inv = await Inventory.findOne({ productId: product._id }).select('stock').lean();
   const vendor = product.vendorId;
   const category = product.categoryId;
 
@@ -71,7 +89,16 @@ async function getProductDetails(productId) {
     images: product.images,
     attributes: product.attributes,
     category: { id: String(category._id), name: category.name },
-    store: { ...vendor.toObject(), id: String(vendor._id), name: vendor.storeName },
+    store: {
+      id: String(vendor._id),
+      name: vendor.storeName,
+      address: vendor.storeAddress,
+      lat: vendor.storeLat,
+      lng: vendor.storeLng,
+      isOpen: vendor.isOpen,
+      rating: vendor.rating,
+      ratingCount: vendor.ratingCount,
+    },
     stock: inv ? inv.stock : 0,
     inStock: !!inv && inv.stock > 0,
   };

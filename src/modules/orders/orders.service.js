@@ -13,7 +13,7 @@ const Counter = require('../../models/counter.model');
 const IdempotencyKey = require('../../models/idempotency-key.model');
 const orderJobsWorker = require('../../workers/order-jobs.worker');
 const { haversineKm, deliveryFeeForKm } = require('../../utils/geo');
-const { HttpError, badRequest, notFound } = require('../../utils/http-error');
+const { HttpError, badRequest, notFound, forbidden } = require('../../utils/http-error');
 
 async function nextOrderNumber() {
   const existing = await Counter.findById('orderNumber').lean();
@@ -344,8 +344,9 @@ async function listMyOrders(customer, query) {
 
 async function getOrderDetails(customer, orderId) {
   if (!Types.ObjectId.isValid(orderId)) throw notFound('Order not found');
-  const order = await Order.findById(orderId);
+  const order = await Order.findById(orderId).lean();
   if (!order) throw notFound('Order not found');
+  if (String(order.userId) !== String(customer._id)) throw forbidden();
 
   const [items, store, payments] = await Promise.all([
     OrderItem.find({ orderId: order._id }),
