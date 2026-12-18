@@ -12,4 +12,7 @@ const paymentSchema = new Schema(
   { timestamps: true },
 );
 
+paymentSchema.index({ orderId: 1 });
+paymentSchema.index({ gatewayRef: 1, status: 1 }, { unique: true });
+
 module.exports = model('Payment', paymentSchema);

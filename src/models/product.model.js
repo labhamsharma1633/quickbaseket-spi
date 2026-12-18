@@ -18,4 +18,9 @@ const productSchema = new Schema(
   { timestamps: true },
 );
 
+productSchema.index({ vendorId: 1, status: 1, categoryId: 1, popularityScore: -1 });
+productSchema.index({ vendorId: 1, status: 1, price: 1 });
+productSchema.index({ status: 1, vendorId: 1, popularityScore: -1 });
+productSchema.index({ status: 1, categoryId: 1 });
+
 module.exports = model('Product', productSchema);

@@ -12,4 +12,7 @@ const ledgerEntrySchema = new Schema(
   { timestamps: true },
 );
 
+ledgerEntrySchema.index({ orderId: 1, type: 1 }, { unique: true });
+ledgerEntrySchema.index({ vendorId: 1, createdAt: -1 });
+
 module.exports = model('LedgerEntry', ledgerEntrySchema);
