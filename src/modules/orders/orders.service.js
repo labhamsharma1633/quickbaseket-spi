@@ -6,9 +6,8 @@ const Order = require('../../models/order.model');
 const OrderItem = require('../../models/order-item.model');
 const Payment = require('../../models/payment.model');
 const WalletTransaction = require('../../models/wallet-transaction.model');
-const notificationClient = require('../../integrations/notification.client');
-const invoiceClient = require('../../integrations/invoice.client');
-const riderClient = require('../../integrations/rider.client');
+const OrderJob = require('../../models/order-job.model');
+const orderJobsWorker = require('../../workers/order-jobs.worker');
 const { haversineKm, deliveryFeeForKm } = require('../../utils/geo');
 const { badRequest, notFound } = require('../../utils/http-error');
 
@@ -120,15 +119,9 @@ async function placeOrder(customer, body) {
     });
   }
 
-  // 5. notify, invoice, rider
-  await notificationClient.sendOrderPlaced(order, customer);
-  await notificationClient.sendStoreNewOrder(order);
-  const invoice = await invoiceClient.generateInvoice(order);
-  const rider = await riderClient.assignRider(order);
-
-  order.invoiceNumber = invoice.invoiceNumber;
-  order.riderName = rider.riderName;
-  await order.save();
+  // 5. enqueue post-order side effects (notifications, invoice, rider) reliably
+  await OrderJob.create({ orderId: order._id });
+  orderJobsWorker.wakeUp();
 
   return formatOrderSummary(order, store);
 }

@@ -14,6 +14,7 @@ require('../src/models/order-item.model');
 require('../src/models/payment.model');
 require('../src/models/ledger-entry.model');
 require('../src/models/wallet-transaction.model');
+require('../src/models/order-job.model');
 
 async function main() {
   await mongoose.connect(config.mongoUri);
