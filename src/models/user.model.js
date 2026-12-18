@@ -12,7 +12,7 @@ const userSchema = new Schema(
     passwordHash: { type: String, required: true },
     role: { type: String, enum: ['customer', 'vendor', 'admin'], default: 'customer' },
     isActive: { type: Boolean, default: true },
-    walletBalance: { type: Number, default: 0 },
+    walletBalance: { type: Number, default: 0, min: 0 },
     fcmToken: { type: String, default: null },
 
     // ---- store (vendor) fields ----
